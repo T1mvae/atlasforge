@@ -415,6 +415,9 @@ function StatesPanel() {
     className: "states-panel"
   });
   var counts = stateStats();
+  var landless = p.stateOrder.filter(function (sid) {
+    return p.states[sid] && !counts[sid];
+  });
   var worldOn = window.macroRegionsOn(); // the painter's regions: custom worlds and ordinary maps alike
   var regionsView = worldOn && App.ui.leftView === "regions";
   return /*#__PURE__*/React.createElement("div", {
@@ -480,7 +483,36 @@ function StatesPanel() {
     }, s.name || t("misc.unnamed")), /*#__PURE__*/React.createElement("span", {
       className: "state-row-count"
     }, counts[sid] || 0));
-  }))));
+  })), landless.length > 0 && p.years.length > 0 &&
+  /*#__PURE__*/
+  /* the timeline is what fills the list with dead states */
+  React.createElement("div", {
+    className: "mregion-foot"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "muted"
+  }, t("states.landless").replace("{n}", landless.length)), /*#__PURE__*/React.createElement("button", {
+    className: "btn outline",
+    style: {
+      whiteSpace: "normal",
+      height: "auto",
+      minHeight: 28
+    },
+    onClick: function onClick() {
+      if (confirm(t("states.pruneAsk").replace("{n}", landless.length))) Actions.pruneLandlessStates();
+    }
+  }, t("states.prune")), window.laterYears().length > 0 && /*#__PURE__*/React.createElement("button", {
+    className: "btn outline",
+    style: {
+      whiteSpace: "normal",
+      height: "auto",
+      minHeight: 28
+    },
+    onClick: function onClick() {
+      if (confirm(t("states.pruneFutureAsk"))) Actions.pruneLandlessStates({
+        future: true
+      });
+    }
+  }, t("states.pruneFuture")))));
 }
 
 // A colour picker fires on every move inside it: all of them are one undo step, closed
@@ -1870,6 +1902,7 @@ function StateTab() {
     });
   };
   var counts = stateStats();
+  var futureYears = window.stateLaterYears(sid); // the later years it is still in
   return /*#__PURE__*/React.createElement("div", {
     className: "props-body"
   }, /*#__PURE__*/React.createElement(TextField, {
@@ -2097,7 +2130,19 @@ function StateTab() {
     onClick: function onClick() {
       if (confirm(t("state.deleteConfirm"))) Actions.deleteState(sid);
     }
-  }, t("state.delete")));
+  }, t(futureYears.length ? "state.deleteHere" : "state.delete")), futureYears.length > 0 && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
+    className: "btn outline danger",
+    onClick: function onClick() {
+      if (confirm(t("state.deleteFutureConfirm").replace("{s}", s.name).replace("{y}", p.currentYear).replace("{n}", futureYears.length))) Actions.deleteState(sid, {
+        future: true
+      });
+    }
+  }, t("state.deleteFuture").replace("{n}", futureYears.length)), /*#__PURE__*/React.createElement("div", {
+    className: "muted",
+    style: {
+      fontSize: 11
+    }
+  }, t("state.deleteFutureHint"))));
 }
 
 // ---------- text look: size, turn, arc, letter spacing, bold, italic, capitals, halo, shadow ----------

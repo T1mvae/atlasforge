@@ -200,6 +200,9 @@
       macroRegionOrder: [],                         // region ids in list order
       macroRegionOf: {},                            // province (feature) id -> region id
       // ---- reusable custom values for country fields (persist project-wide) ----
+      // state id -> the year it was deleted in: a state added to an earlier year is not
+      // carried into that year or the years after it (see carryNewStatesForward)
+      stateEnd: {},
       valueLists: { ideology: [], government: [], religion: [], economy: [], culture: [], language: [] },
       // ---- named metadata dictionaries; values in states/regions stay plain text
       // so old projects remain compatible and a rename can safely update every use.
@@ -251,7 +254,7 @@
       macroRegions: p.macroRegions || {}, macroRegionOrder: p.macroRegionOrder || [], macroRegionOf: p.macroRegionOf || {},
       // custom worlds: settings and rivers only — the rasters have their own diff entries
       world: window.World ? window.World.sliceWorld(p.world) : (p.world || null),
-      objects: p.objects || {}, roads: p.roads || {}
+      objects: p.objects || {}, roads: p.roads || {}, stateEnd: p.stateEnd || {}
     });
   }
   function applySlice(p, json) {
@@ -459,7 +462,32 @@
     Actions.mut((p) => { if (p.states[sid]) Object.assign(p.states[sid], patch); }, opts);
   };
 
-  Actions.deleteState = function (sid) {
+  // take a state out of one year's snapshot: off its list, its lands unowned
+  function dropStateFromSnapshot(s, sid) {
+    if (!s) return false;
+    const had = !!(s.states && s.states[sid]);
+    if (s.states) delete s.states[sid];
+    if (s.stateOrder) s.stateOrder = s.stateOrder.filter((x) => x !== sid);
+    const free = (r) => { if (r && r.owner === sid) { r.owner = null; r.status = "core"; r.autonomyId = null; delete r.claimants; delete r.occupiedFrom; delete r.inherited; } };
+    for (const rid in (s.regions || {})) free(s.regions[rid]);
+    for (const gid in (s.groups || {})) free(s.groups[gid]);
+    for (const x in (s.states || {})) if (s.states[x] && s.states[x].vassalOf === sid) s.states[x].vassalOf = null;
+    return had;
+  }
+  // the years after the one on screen that have a snapshot
+  function laterYears(p) {
+    return p.currentYear == null ? [] : p.years.filter((y) => y > p.currentYear && p.snapshots[y]).sort((a, b) => a - b);
+  }
+  window.laterYears = () => (App.project ? laterYears(App.project) : []);
+  // a state deleted in a year has ended there: nothing carries it into that year or later
+  function endState(p, sid) {
+    if (p.currentYear == null) return;
+    if (!p.stateEnd) p.stateEnd = {};
+    p.stateEnd[sid] = p.stateEnd[sid] == null ? p.currentYear : Math.min(p.stateEnd[sid], p.currentYear);
+  }
+  // opts.future: also in every later year of the timeline (earlier years keep it)
+  Actions.deleteState = function (sid, opts = {}) {
+    let years = 0;
     Actions.mut((p) => {
       delete p.states[sid];
       p.stateOrder = p.stateOrder.filter((x) => x !== sid);
@@ -472,8 +500,54 @@
       for (const gid in p.groups || {}) {
         if (p.groups[gid].owner === sid) p.groups[gid].owner = null;
       }
+      endState(p, sid);
+      if (opts.future) laterYears(p).forEach((y) => { if (dropStateFromSnapshot(p.snapshots[y], sid)) years++; });
+      pruneAutonomies(p);
     }, { terr: true });
     if (App.ui.activeState === sid) { App.ui.activeState = null; App.emit(); }
+    if (opts.future && years) Actions.toast(t("state.deletedFuture").replace("{n}", years));
+  };
+  // the later years of the timeline this state is still in
+  window.stateLaterYears = function (sid) {
+    const p = App.project;
+    return p ? laterYears(p).filter((y) => p.snapshots[y].states && p.snapshots[y].states[sid]) : [];
+  };
+  // states that own no land: per year, counted with the merge groups
+  function landlessIn(states, regions, groups) {
+    const has = new Set();
+    for (const rid in (regions || {})) {
+      const r = regions[rid];
+      const e = r && r.group && groups && groups[r.group] ? groups[r.group] : r;
+      if (e && e.owner) has.add(e.owner);
+    }
+    return Object.keys(states || {}).filter((sid) => !has.has(sid));
+  }
+  window.landlessStates = function () {
+    const p = App.project;
+    return p ? landlessIn(p.states, p.regions, p.groups) : [];
+  };
+  // Clear the list of states that own nothing in this year; opts.future: in every later
+  // year too, each by its own map (a state with land in a later year stays there).
+  Actions.pruneLandlessStates = function (opts = {}) {
+    let n = 0;
+    const gone = new Set();
+    Actions.mut((p) => {
+      landlessIn(p.states, p.regions, p.groups).forEach((sid) => {
+        delete p.states[sid];
+        p.stateOrder = p.stateOrder.filter((x) => x !== sid);
+        for (const x in p.states) if (p.states[x].vassalOf === sid) p.states[x].vassalOf = null;
+        endState(p, sid);
+        gone.add(sid);
+      });
+      if (opts.future) laterYears(p).forEach((y) => {
+        const s = p.snapshots[y];
+        landlessIn(s.states, s.regions, s.groups).forEach((sid) => { if (dropStateFromSnapshot(s, sid)) gone.add(sid); });
+      });
+      n = gone.size;
+    });
+    if (gone.has(App.ui.activeState)) { App.ui.activeState = null; App.emit(); }
+    Actions.toast(t("states.pruned").replace("{n}", n));
+    return n;
   };
 
   // ---------- regions: provinces grouped by the painter ----------
@@ -1157,8 +1231,18 @@
       }
       if (st.addedIn !== cur) continue;
       if (!(before.states && before.states[sid])) allLands.add(sid); // made during this visit
-      // the state itself: on the list of every later year, with or without lands
-      later.forEach((y) => { if (putState(p.snapshots[y], sid, st)) { names.add(st.name); years.add(y); } });
+    }
+    // a state deleted in a year has ended there: it is not carried into that year or later
+    const ended = (sid, y) => p.stateEnd && p.stateEnd[sid] != null && y >= p.stateEnd[sid];
+    const owns = new Set();
+    for (const rid in p.regions) { const e = effIn(p.regions, p.groups, rid); if (e && e.owner) owns.add(e.owner); }
+    for (const sid in p.states) {
+      const st = p.states[sid];
+      // a state with no lands yet goes on the lists of the later years as it is; one with
+      // lands appears only in the years where some of them could be carried (below) — a
+      // state whose lands are all someone else's later would only clutter the list
+      if (!st || st.addedIn !== cur || owns.has(sid)) continue;
+      later.forEach((y) => { if (!ended(sid, y) && putState(p.snapshots[y], sid, st)) { names.add(st.name); years.add(y); } });
     }
     for (const rid in p.regions) {
       const e = effIn(p.regions, p.groups, rid);
@@ -1171,6 +1255,7 @@
       }
       for (const y of later) {
         const s = p.snapshots[y];
+        if (ended(sid, y)) break;
         if (s.states && s.states[sid] && s.states[sid].carriedFrom !== cur) break; // its own history from here on
         const regs = s.regions || (s.regions = {});
         const rec = regs[rid];

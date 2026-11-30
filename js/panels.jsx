@@ -185,6 +185,7 @@ function StatesPanel() {
   const p = App.project;
   if (!p) return <div className="states-panel"></div>;
   const counts = stateStats();
+  const landless = p.stateOrder.filter((sid) => p.states[sid] && !counts[sid]);
   const worldOn = window.macroRegionsOn(); // the painter's regions: custom worlds and ordinary maps alike
   const regionsView = worldOn && App.ui.leftView === "regions";
   return (
@@ -224,6 +225,15 @@ function StatesPanel() {
           );
         })}
       </div>
+      {landless.length > 0 && p.years.length > 0 && ( /* the timeline is what fills the list with dead states */
+        <div className="mregion-foot">
+          <div className="muted">{t("states.landless").replace("{n}", landless.length)}</div>
+          <button className="btn outline" style={{ whiteSpace: "normal", height: "auto", minHeight: 28 }} onClick={() => { if (confirm(t("states.pruneAsk").replace("{n}", landless.length))) Actions.pruneLandlessStates(); }}>{t("states.prune")}</button>
+          {window.laterYears().length > 0 && (
+            <button className="btn outline" style={{ whiteSpace: "normal", height: "auto", minHeight: 28 }} onClick={() => { if (confirm(t("states.pruneFutureAsk"))) Actions.pruneLandlessStates({ future: true }); }}>{t("states.pruneFuture")}</button>
+          )}
+        </div>
+      )}
       </React.Fragment>
       )}
     </div>
@@ -802,6 +812,7 @@ function StateTab() {
   if (!s) return <div className="props-body"><div className="muted">{t("state.none")}</div></div>;
   const set = (patch) => Actions.setState(sid, patch, { undo: false });
   const counts = stateStats();
+  const futureYears = window.stateLaterYears(sid); // the later years it is still in
   return (
     <div className="props-body">
       <TextField label={t("f.name")} value={s.name} onChange={(v) => set({ name: v })}></TextField>
@@ -855,7 +866,15 @@ function StateTab() {
       <ComboField label={t("f.economy")} listKey="economy" stateField="economy" value={s.economy} onChange={(v) => set({ economy: v })}></ComboField>
       <TextField label={t("f.army")} value={s.army} onChange={(v) => set({ army: v })}></TextField>
       <AreaField label={t("f.notes")} value={s.notes} onChange={(v) => set({ notes: v })}></AreaField>
-      <button className="btn outline danger" onClick={() => { if (confirm(t("state.deleteConfirm"))) Actions.deleteState(sid); }}>{t("state.delete")}</button>
+      <button className="btn outline danger" onClick={() => { if (confirm(t("state.deleteConfirm"))) Actions.deleteState(sid); }}>{t(futureYears.length ? "state.deleteHere" : "state.delete")}</button>
+      {futureYears.length > 0 && (
+        <React.Fragment>
+          <button className="btn outline danger" onClick={() => {
+            if (confirm(t("state.deleteFutureConfirm").replace("{s}", s.name).replace("{y}", p.currentYear).replace("{n}", futureYears.length))) Actions.deleteState(sid, { future: true });
+          }}>{t("state.deleteFuture").replace("{n}", futureYears.length)}</button>
+          <div className="muted" style={{ fontSize: 11 }}>{t("state.deleteFutureHint")}</div>
+        </React.Fragment>
+      )}
     </div>
   );
 }

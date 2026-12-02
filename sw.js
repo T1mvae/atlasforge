@@ -7,7 +7,7 @@
 //          template is opened (or via "download for offline"), then served cache-first.
 // A new version installs in the background and waits; the page asks the user to reload
 // (message "skipWaiting") so an edit in progress is never interrupted.
-const VERSION = "1645cd1c3d";
+const VERSION = "c3ab3b1436";
 const SHELL = "af-shell-" + VERSION;
 const DATA = "af-data-v1";
 const PRECACHE = [
@@ -17,7 +17,7 @@ const PRECACHE = [
   "build/map.js?v=a5e02f7990",
   "build/objects.js?v=c6596e90e8",
   "build/panels.js?v=608ebeb418",
-  "build/world.js?v=95d36ee0c6",
+  "build/world.js?v=b401a205af",
   "css/editor.css?v=d84f019612",
   "icons/apple-touch-icon.png",
   "icons/apple-touch-icon.png?v=953bc6d2b1",
@@ -29,8 +29,8 @@ const PRECACHE = [
   "js/core.js?v=b63673da7b",
   "js/edit.js?v=397105b440",
   "js/export.js?v=cb2f6d64d9",
-  "js/geo.js?v=af231c0851",
-  "js/i18n.js?v=3fbd18d598",
+  "js/geo.js?v=89bd9e6660",
+  "js/i18n.js?v=0d3d94e0cc",
   "js/names.js?v=3b58d7d444",
   "js/objects.js?v=872c6edf51",
   "js/pwa.js?v=9f35de276b",
@@ -38,7 +38,7 @@ const PRECACHE = [
   "js/storage.js?v=3b0efdbec5",
   "js/terrain-algos.js?v=598e12891c",
   "js/terrain.worker.js?v=b39b135f66",
-  "js/world.js?v=dce3088c39",
+  "js/world.js?v=84de434251",
   "manifest.webmanifest?v=10553cf767",
   "vendor/d3.min.js?v=69faba9d2f",
   "vendor/polygon-clipping.umd.min.js?v=6aa5a82c1d",

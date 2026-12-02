@@ -15,6 +15,35 @@ function WorldSection({ id, title, children, defaultOpen }) {
   );
 }
 
+// "Расширить кадр": stretch the land and/or add water around it (World.reframe)
+function ReframeBox({ km }) {
+  const [v, setV] = React.useState({ stretch: 2, cell: 6.25, left: 5000, bottom: 3000 });
+  const set = (k) => (e) => setV(Object.assign({}, v, { [k]: Math.max(0, +e.target.value || 0) }));
+  const cell = Math.max(0.5, v.cell);
+  const pl = World.reframePlan({ factor: (v.stretch * km) / cell, addLeft: Math.round(v.left / cell), addBottom: Math.round(v.bottom / cell) });
+  const mpx = pl.cells / 1e6;
+  const bad = mpx > 16.7;
+  return (
+    <div className="wp-field">
+      <div className="wp-note">{t("world.reframe.hint")}</div>
+      <label className="wp-field"><span>{t("world.reframe.stretch")}</span>
+        <input type="number" className="input" min="0.1" step="0.25" value={v.stretch} onChange={set("stretch")}></input></label>
+      <label className="wp-field"><span>{t("world.reframe.cell")}</span>
+        <input type="number" className="input" min="0.5" step="0.25" value={v.cell} onChange={set("cell")}></input></label>
+      <label className="wp-field"><span>{t("world.reframe.left")}</span>
+        <input type="number" className="input" min="0" step="500" value={v.left} onChange={set("left")}></input></label>
+      <label className="wp-field"><span>{t("world.reframe.bottom")}</span>
+        <input type="number" className="input" min="0" step="500" value={v.bottom} onChange={set("bottom")}></input></label>
+      <div className="wp-note">{t("world.reframe.result").replace("{w}", fmtNum(pl.nGW * cell)).replace("{h}", fmtNum(pl.nGH * cell)).replace("{cw}", pl.nGW).replace("{ch}", pl.nGH).replace("{mpx}", mpx.toFixed(1))}</div>
+      {bad && <div className="wp-note">{t("world.reframe.big")}</div>}
+      <button className="btn outline" onClick={() => {
+        if (!confirm(t("world.reframe.ask"))) return;
+        World.reframe({ factor: (v.stretch * km) / cell, addLeft: Math.round(v.left / cell), addBottom: Math.round(v.bottom / cell), scaleKm: cell });
+      }}>{t("world.reframe.go")}</button>
+    </div>
+  );
+}
+
 function BrushGrid({ list, brush }) {
   return (
     <div className="wp-brushes">
@@ -201,6 +230,7 @@ function WorldPalette() {
                 <span className="muted">{t("world.km")} · {t("world.mapSize").replace("{w}", fmtNum(World.GW * km)).replace("{h}", fmtNum(World.GH * km))}</span>
               </span>
             </label>
+            <WorldSection id="reframe" title={t("world.reframe.title")}><ReframeBox km={km}></ReframeBox></WorldSection>
             <label className="wp-field">
               <span>{t("world.fillOpacity")} — {Math.round((p.settings.worldFillOpacity != null ? p.settings.worldFillOpacity : 0.62) * 100)}%</span>
               <input type="range" className="range" min="0.15" max="1" step="0.01" value={p.settings.worldFillOpacity != null ? p.settings.worldFillOpacity : 0.62}

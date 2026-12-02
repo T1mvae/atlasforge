@@ -614,8 +614,10 @@
     if (lonlat) return { proj: buildProjection(gj), geographic: true };
     return { proj: d3.geoIdentity().reflectY(false).fitExtent([[12, 12], [W - 12, H - 12]], gj), geographic: false };
   }
-  function identityFrame() {
-    const bw = 1000, bh = Math.round(1000 * H / W);
+  // a planar frame bw wide (and at least minH tall, so a custom world's whole frame fits)
+  function identityFrame(bw, minH) {
+    bw = bw || 1000;
+    const bh = Math.max(Math.round(bw * H / W), minH || 0);
     const bbox = { type: "FeatureCollection", features: [{ type: "Feature", properties: {},
       geometry: { type: "Polygon", coordinates: [[[0, 0], [bw, 0], [bw, bh], [0, bh], [0, 0]]] } }] };
     return { proj: d3.geoIdentity().reflectY(false).fitExtent([[12, 12], [W - 12, H - 12]], bbox), geographic: false, frame: [bw, bh] };
@@ -662,6 +664,8 @@
   const Geo = (window.Geo = {});
   Geo.cache = {};
   Geo.buildRegionGeometry = buildRegionGeometry;
+  // the projection a custom world of gw × gh cells gets (World.reframe moves map-space items between two of them)
+  Geo.worldProj = (gw, gh) => identityFrame(gw, gh).proj;
 
   // ---------- province grid: organic provinces nested inside REAL states ----------
   // Each state (real admin regions, merged) is subdivided into a few Voronoi cells;
@@ -1075,7 +1079,8 @@
       } else if (def.kind === "world") {
         // painted world: a fixed grid frame (so the terrain canvas never shifts)
         // with the generated provinces, if any, as the editable base
-        const frame = identityFrame();
+        const fr = window.World && window.World.frameOf ? window.World.frameOf(project.world) : [1000, 510];
+        const frame = identityFrame(fr[0], fr[1]);
         const base = project.customGeo || { type: "FeatureCollection", features: [] };
         const built = buildEditableResult(base, project, def, frame, null);
         result = built.result; topo = built.topo; topoObj = built.topoObj;

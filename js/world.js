@@ -21,9 +21,13 @@
   const Actions = window.Actions;
   const TA = window.TerrainAlgos;
 
-  const GW = 1000, GH = 510;          // analysis grid = world basemap data units
+  // The frame (analysis grid = world basemap data units) is 1000 × 510 unless the project
+  // says otherwise (project.world.frame = {w, h}, set by World.reframe): `let`, changed only
+  // by setFrame(), which also drops everything sized by it.
+  const DEF_GW = 1000, DEF_GH = 510;
+  let GW = DEF_GW, GH = DEF_GH;
   const RES = 2;                      // painted raster cells per data unit
-  const RW = GW * RES, RH = GH * RES;
+  let RW = GW * RES, RH = GH * RES;
   const HMIN = -8000, HMAX = 9000;
 
   // painted cover values (0 = nothing painted); indices match TA.COVER_OF_BIOME
@@ -76,6 +80,25 @@
     };
   };
   World.GEO_DEFAULTS = GEO_DEFAULTS;
+  World.DEF_GW = DEF_GW; World.DEF_GH = DEF_GH;
+  // the frame a world file asks for (also used by the basemap builder, before sync runs)
+  World.frameOf = function (w) {
+    const f = w && w.frame;
+    return f && f.w > 0 && f.h > 0 ? [f.w | 0, f.h | 0] : [DEF_GW, DEF_GH];
+  };
+  function setFrame(gw, gh) {
+    if (gw === GW && gh === GH) return false;
+    GW = gw; GH = gh; RW = GW * RES; RH = GH * RES;
+    World.GW = GW; World.GH = GH; World.RW = RW; World.RH = RH;
+    World.height = null; World.cover = null;
+    baseH = baseC = weight = null;
+    hiRes = null; topoCache = null; dgCache = null; netCache = null; handShare = null; dirty = null;
+    World.waters = null; waterNamesCache = null; World.hydro = null; World.whyCanvas = null;
+    for (const cv of [World.canvas, World.previewCanvas]) if (cv) { cv.width = RW; cv.height = RH; }
+    if (World.previewCanvas) World.previewCtx = World.previewCanvas.getContext("2d");
+    if (World.canvas) World.ctx = World.canvas.getContext("2d");
+    return true;
+  }
 
   World.active = function () {
     const p = App.project;
@@ -211,6 +234,7 @@
   World.sync = function (force) {
     if (!World.active()) return false;
     const p = App.project, w = p.world;
+    setFrame.apply(null, World.frameOf(w));
     ensureBuffers();
     // every river has an id (the rivers of the geography pass come without one): an open
     // river card names its river by id, so an undo cannot switch it to another river
@@ -1852,5 +1876,120 @@
     if (World.previewCanvas) World.previewCanvas.style.display = "none";
     window.scheduleSave();
     Actions.toast(t(x1 >= 0 || riversChanged ? "world.geo.applied" : "world.geo.nothing"));
+  };
+  // ---------------- "Расширить кадр": rescale and add water around ----------------
+  // o: { factor, addLeft, addBottom, scaleKm }. `factor` = new cells per old cell, `addLeft` /
+  // `addBottom` in new cells of water. The rasters are resampled (height bilinear, cover
+  // nearest) and everything that lies on the land keeps its place on it: provinces, rivers
+  // and water marks (data units) are scaled and shifted, places, roads, labels and the
+  // backdrop (map units) go through the old and the new projection. Undo history is reset,
+  // as after a re-cut. World.reframePlan(o) tells what it would make without doing it.
+  World.reframePlan = function (o) {
+    const f = +o.factor || 1, addL = Math.max(0, o.addLeft | 0), addB = Math.max(0, o.addBottom | 0);
+    const iW = Math.round(GW * f), iH = Math.round(GH * f);
+    const nGW = iW + addL, nGH = iH + addB;
+    return { iW, iH, nGW, nGH, nRW: nGW * RES, nRH: nGH * RES, cells: nGW * RES * nGH * RES, fx: iW / GW, fy: iH / GH, addL, addB };
+  };
+  World.reframe = function (o) {
+    if (!World.active()) return false;
+    if (World.preview || World.cutPreview || World.geoBusy) { Actions.toast(t("world.reframe.busy")); return false; }
+    const p = App.project, w = p.world;
+    if (Object.keys(p.customRegions || {}).length || (p.regionLayers || []).length) { Actions.toast(t("world.reframe.layers")); return false; }
+    World.sync();
+    const pl = World.reframePlan(o);
+    const { iW, iH, nGW, nGH, nRW, nRH, fx, fy, addL } = pl;
+    if (pl.cells > 40e6) { Actions.toast(t("world.reframe.tooBig")); return false; }
+    const oGW = GW, oGH = GH, oRW = RW, oRH = RH, oldH = World.height, oldC = World.cover;
+
+    // ---- rasters ----
+    const nh = new Int16Array(nRW * nRH), nc = new Uint8Array(nRW * nRH);
+    const offX = addL * RES, inW = iW * RES, inH = iH * RES;
+    const xa = new Int32Array(nRW), xb = new Int32Array(nRW), xw = new Float32Array(nRW), xn = new Int32Array(nRW), xin = new Uint8Array(nRW);
+    for (let x = 0; x < nRW; x++) {
+      const raw = x - offX;
+      xin[x] = raw >= 0 && raw < inW ? 1 : 0;
+      const ix = clamp(raw, 0, inW - 1);
+      const sx = (ix + 0.5) / fx - 0.5;
+      const x0 = Math.floor(sx);
+      xa[x] = clamp(x0, 0, oRW - 1); xb[x] = clamp(x0 + 1, 0, oRW - 1); xw[x] = sx - x0; xn[x] = clamp(Math.round(sx), 0, oRW - 1);
+    }
+    for (let y = 0; y < nRH; y++) {
+      const inY = y < inH;
+      const sy = (clamp(y, 0, inH - 1) + 0.5) / fy - 0.5;
+      const y0 = Math.floor(sy), wy = sy - y0;
+      const ra = clamp(y0, 0, oRH - 1) * oRW, rb = clamp(y0 + 1, 0, oRH - 1) * oRW, rn = clamp(Math.round(sy), 0, oRH - 1) * oRW;
+      const row = y * nRW;
+      for (let x = 0; x < nRW; x++) {
+        const a = oldH[ra + xa[x]], b = oldH[ra + xb[x]], c = oldH[rb + xa[x]], d = oldH[rb + xb[x]], wx = xw[x];
+        let v = (a + (b - a) * wx) * (1 - wy) + (c + (d - c) * wx) * wy;
+        if (inY && xin[x]) { nh[row + x] = Math.round(v); nc[row + x] = oldC[rn + xn[x]]; }
+        else nh[row + x] = Math.round(Math.min(v, -200)); // the new water continues the sea's edge
+      }
+    }
+
+    // ---- vectors ----
+    const r3 = (v) => Math.round(v * 1000) / 1000;
+    const dataPt = (c) => [r3(c[0] * fx + addL), r3(c[1] * fy)];
+    const dataCoords = (c) => (typeof c[0] === "number" ? dataPt(c) : c.map(dataCoords));
+    const dataGeom = (g) => (g && g.coordinates ? Object.assign({}, g, { coordinates: dataCoords(g.coordinates) }) : g);
+    const pOld = window.Geo.worldProj(oGW, oGH), pNew = window.Geo.worldProj(nGW, nGH);
+    const unit = (pr) => pr([1, 0])[0] - pr([0, 0])[0];
+    const kSize = (unit(pNew) * fx) / unit(pOld);   // map units of the old picture → of the new one
+    const mapPt = (x, y) => {
+      const d = pOld.invert([x, y]), q = pNew([d[0] * fx + addL, d[1] * fy]);
+      return [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100];
+    };
+    const sc = (v) => (typeof v === "number" ? Math.round(v * kSize * 100) / 100 : v);
+
+    if (p.customGeo && p.customGeo.features) {
+      p.customGeo = Object.assign({}, p.customGeo, { features: p.customGeo.features.map((f) => Object.assign({}, f, { geometry: dataGeom(f.geometry) })) });
+    }
+    const gedits = p.regionGeomEdits && p.regionGeomEdits.features;
+    if (gedits) for (const id in gedits) if (gedits[id] && gedits[id].geometry) gedits[id] = Object.assign({}, gedits[id], { geometry: dataGeom(gedits[id].geometry) });
+    w.rivers = (w.rivers || []).map((r) => Object.assign({}, r, { pts: (r.pts || []).map(dataPt) }));
+    if (w.waters) {
+      w.waters = Object.assign({}, w.waters, {
+        names: (w.waters.names || []).map((n) => { const q = dataPt([n.x, n.y]); return Object.assign({}, n, { x: q[0], y: q[1] }); }),
+        merges: (w.waters.merges || []).map((m) => dataPt([m[0], m[1]]).concat(dataPt([m[2], m[3]]))),
+        cuts: (w.waters.cuts || []).map((c) => c.map(dataPt))
+      });
+    }
+    for (const id in (p.objects || {})) { const o = p.objects[id]; if (o) { const q = mapPt(o.x, o.y); o.x = q[0]; o.y = q[1]; } }
+    for (const id in (p.roads || {})) { const r = p.roads[id]; if (r && r.pts) r.pts = r.pts.map((q) => mapPt(q[0], q[1])); }
+    (p.labels || []).forEach((l) => { const q = mapPt(l.x, l.y); l.x = q[0]; l.y = q[1]; l.size = sc(l.size); });
+    const fixStates = (states) => { for (const id in (states || {})) { const s = states[id]; if (s && Array.isArray(s.labelOffset)) s.labelOffset = s.labelOffset.map((v) => sc(v)); } };
+    fixStates(p.states);
+    for (const y in (p.snapshots || {})) fixStates(p.snapshots[y] && p.snapshots[y].states);
+    const bd = p.backdrop;
+    if (bd && typeof bd.x === "number") { const q = mapPt(bd.x, bd.y); bd.x = q[0]; bd.y = q[1]; bd.w = sc(bd.w); bd.h = sc(bd.h); }
+
+    // ---- world settings ----
+    const clim = Object.assign({}, w.climate);
+    const lt = clim.latTop != null ? +clim.latTop : 70, lb = clim.latBottom != null ? +clim.latBottom : -10;
+    clim.latBottom = clamp(Math.round(lt + (lb - lt) * nGH / iH), -90, 90); // the land keeps its latitudes as far as the poles allow
+    w.climate = clim;
+    w.frame = { w: nGW, h: nGH };
+    if (o.scaleKm > 0) w.scaleKm = +o.scaleKm;
+    if (w.cellSize) w.cellSize = Math.round(w.cellSize * fx * 10) / 10;
+    const inSync = w.genRev === (w.rev || 0);
+    w.rev = (w.rev || 0) + 1;
+    if (inSync) w.genRev = w.rev;
+    w.rasters = null;
+
+    setFrame(nGW, nGH);
+    World.height = nh; World.cover = nc;
+    ensureBuffers();
+    World.rasterRev++;
+    packedRev = -1;
+    App.undoStack.length = 0;
+    App.redoStack.length = 0;
+    App.ui.selection = [];
+    App.ui.card = null;
+    App.terrVersion++;
+    World.renderAll();
+    window.scheduleSave();
+    Actions.toast(t("world.reframe.done").replace("{w}", nGW).replace("{h}", nGH));
+    window.Geo.load(p);
+    return true;
   };
 })();

@@ -41,9 +41,92 @@ function WorldSection(_ref) {
     className: "wp-group-body"
   }, children));
 }
-function BrushGrid(_ref2) {
-  var list = _ref2.list,
-    brush = _ref2.brush;
+
+// "Расширить кадр": stretch the land and/or add water around it (World.reframe)
+function ReframeBox(_ref2) {
+  var km = _ref2.km;
+  var _React$useState = React.useState({
+      stretch: 2,
+      cell: 6.25,
+      left: 5000,
+      bottom: 3000
+    }),
+    _React$useState2 = _slicedToArray(_React$useState, 2),
+    v = _React$useState2[0],
+    setV = _React$useState2[1];
+  var set = function set(k) {
+    return function (e) {
+      return setV(Object.assign({}, v, _defineProperty({}, k, Math.max(0, +e.target.value || 0))));
+    };
+  };
+  var cell = Math.max(0.5, v.cell);
+  var pl = World.reframePlan({
+    factor: v.stretch * km / cell,
+    addLeft: Math.round(v.left / cell),
+    addBottom: Math.round(v.bottom / cell)
+  });
+  var mpx = pl.cells / 1e6;
+  var bad = mpx > 16.7;
+  return /*#__PURE__*/React.createElement("div", {
+    className: "wp-field"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "wp-note"
+  }, t("world.reframe.hint")), /*#__PURE__*/React.createElement("label", {
+    className: "wp-field"
+  }, /*#__PURE__*/React.createElement("span", null, t("world.reframe.stretch")), /*#__PURE__*/React.createElement("input", {
+    type: "number",
+    className: "input",
+    min: "0.1",
+    step: "0.25",
+    value: v.stretch,
+    onChange: set("stretch")
+  })), /*#__PURE__*/React.createElement("label", {
+    className: "wp-field"
+  }, /*#__PURE__*/React.createElement("span", null, t("world.reframe.cell")), /*#__PURE__*/React.createElement("input", {
+    type: "number",
+    className: "input",
+    min: "0.5",
+    step: "0.25",
+    value: v.cell,
+    onChange: set("cell")
+  })), /*#__PURE__*/React.createElement("label", {
+    className: "wp-field"
+  }, /*#__PURE__*/React.createElement("span", null, t("world.reframe.left")), /*#__PURE__*/React.createElement("input", {
+    type: "number",
+    className: "input",
+    min: "0",
+    step: "500",
+    value: v.left,
+    onChange: set("left")
+  })), /*#__PURE__*/React.createElement("label", {
+    className: "wp-field"
+  }, /*#__PURE__*/React.createElement("span", null, t("world.reframe.bottom")), /*#__PURE__*/React.createElement("input", {
+    type: "number",
+    className: "input",
+    min: "0",
+    step: "500",
+    value: v.bottom,
+    onChange: set("bottom")
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "wp-note"
+  }, t("world.reframe.result").replace("{w}", fmtNum(pl.nGW * cell)).replace("{h}", fmtNum(pl.nGH * cell)).replace("{cw}", pl.nGW).replace("{ch}", pl.nGH).replace("{mpx}", mpx.toFixed(1))), bad && /*#__PURE__*/React.createElement("div", {
+    className: "wp-note"
+  }, t("world.reframe.big")), /*#__PURE__*/React.createElement("button", {
+    className: "btn outline",
+    onClick: function onClick() {
+      if (!confirm(t("world.reframe.ask"))) return;
+      World.reframe({
+        factor: v.stretch * km / cell,
+        addLeft: Math.round(v.left / cell),
+        addBottom: Math.round(v.bottom / cell),
+        scaleKm: cell
+      });
+    }
+  }, t("world.reframe.go")));
+}
+function BrushGrid(_ref3) {
+  var list = _ref3.list,
+    brush = _ref3.brush;
   return /*#__PURE__*/React.createElement("div", {
     className: "wp-brushes"
   }, list.map(function (b) {
@@ -443,7 +526,12 @@ function WorldPalette() {
     }
   }), /*#__PURE__*/React.createElement("span", {
     className: "muted"
-  }, t("world.km"), " \xB7 ", t("world.mapSize").replace("{w}", fmtNum(World.GW * km)).replace("{h}", fmtNum(World.GH * km))))), /*#__PURE__*/React.createElement("label", {
+  }, t("world.km"), " \xB7 ", t("world.mapSize").replace("{w}", fmtNum(World.GW * km)).replace("{h}", fmtNum(World.GH * km))))), /*#__PURE__*/React.createElement(WorldSection, {
+    id: "reframe",
+    title: t("world.reframe.title")
+  }, /*#__PURE__*/React.createElement(ReframeBox, {
+    km: km
+  })), /*#__PURE__*/React.createElement("label", {
     className: "wp-field"
   }, /*#__PURE__*/React.createElement("span", null, t("world.fillOpacity"), " \u2014 ", Math.round((p.settings.worldFillOpacity != null ? p.settings.worldFillOpacity : 0.62) * 100), "%"), /*#__PURE__*/React.createElement("input", {
     type: "range",
@@ -489,12 +577,12 @@ function WorldPalette() {
 function GeoSheet() {
   useStore();
   var p = App.project;
-  var _React$useState = React.useState(function () {
+  var _React$useState3 = React.useState(function () {
       return Object.assign({}, World.GEO_DEFAULTS, p && p.world && p.world.geoOpts || {});
     }),
-    _React$useState2 = _slicedToArray(_React$useState, 2),
-    o = _React$useState2[0],
-    setO = _React$useState2[1];
+    _React$useState4 = _slicedToArray(_React$useState3, 2),
+    o = _React$useState4[0],
+    setO = _React$useState4[1];
   if (!p || !p.world || !World.active()) return null;
   var set = function set(patch) {
     return setO(Object.assign({}, o, patch));
@@ -916,20 +1004,20 @@ function nameItems(ids) {
 function NameRuleModal() {
   useStore();
   var p = App.project;
-  var _React$useState3 = React.useState(function () {
+  var _React$useState5 = React.useState(function () {
       return Object.assign({}, NAME_RULE_DEFAULT, p && p.world && p.world.nameRule || {});
     }),
-    _React$useState4 = _slicedToArray(_React$useState3, 2),
-    rule = _React$useState4[0],
-    setRule = _React$useState4[1];
-  var _React$useState5 = React.useState(1),
     _React$useState6 = _slicedToArray(_React$useState5, 2),
-    seed = _React$useState6[0],
-    setSeed = _React$useState6[1];
-  var _React$useState7 = React.useState({}),
+    rule = _React$useState6[0],
+    setRule = _React$useState6[1];
+  var _React$useState7 = React.useState(1),
     _React$useState8 = _slicedToArray(_React$useState7, 2),
-    fixed = _React$useState8[0],
-    setFixed = _React$useState8[1]; // id -> a name picked again for one province
+    seed = _React$useState8[0],
+    setSeed = _React$useState8[1];
+  var _React$useState9 = React.useState({}),
+    _React$useState0 = _slicedToArray(_React$useState9, 2),
+    fixed = _React$useState0[0],
+    setFixed = _React$useState0[1]; // id -> a name picked again for one province
   var ids = App.ui.nameIds || [];
   var lang = App.ui.lang === "ru" ? "ru" : "en";
   var active = !!(p && World.active() && window.NameGen);
@@ -1172,8 +1260,8 @@ function NameRuleModal() {
 }
 
 // where a province of a custom world lies, in one line (region panel)
-function ProvinceGeo(_ref3) {
-  var id = _ref3.id;
+function ProvinceGeo(_ref4) {
+  var id = _ref4.id;
   if (!World.active() || !App.basemap.raw) return null;
   var line = "";
   try {
@@ -1189,9 +1277,9 @@ function ProvinceGeo(_ref3) {
     className: "muted province-geo"
   }, line) : null;
 }
-function CardRow(_ref4) {
-  var k = _ref4.k,
-    v = _ref4.v;
+function CardRow(_ref5) {
+  var k = _ref5.k,
+    v = _ref5.v;
   if (v == null || v === "") return null;
   return /*#__PURE__*/React.createElement("div", {
     className: "card-row"
@@ -1203,12 +1291,12 @@ function CardRow(_ref4) {
 }
 
 // a river parameter: automatic (computed from the drawing) or set by hand
-function RiverParam(_ref5) {
-  var label = _ref5.label,
-    value = _ref5.value,
-    autoLabel = _ref5.autoLabel,
-    options = _ref5.options,
-    _onChange = _ref5.onChange;
+function RiverParam(_ref6) {
+  var label = _ref6.label,
+    value = _ref6.value,
+    autoLabel = _ref6.autoLabel,
+    options = _ref6.options,
+    _onChange = _ref6.onChange;
   var manual = value != null;
   return /*#__PURE__*/React.createElement("div", {
     className: "card-row card-param"
@@ -1231,13 +1319,13 @@ function RiverParam(_ref5) {
     }, o.label);
   }))));
 }
-function RiverCard(_ref6) {
-  var index = _ref6.index;
+function RiverCard(_ref7) {
+  var index = _ref7.index;
   useStore();
-  var _React$useState9 = React.useState(false),
-    _React$useState0 = _slicedToArray(_React$useState9, 2),
-    help = _React$useState0[0],
-    setHelp = _React$useState0[1];
+  var _React$useState1 = React.useState(false),
+    _React$useState10 = _slicedToArray(_React$useState1, 2),
+    help = _React$useState10[0],
+    setHelp = _React$useState10[1];
   var p = App.project;
   var w = p.world;
   var _worldAnalysis = worldAnalysis(),
@@ -1528,13 +1616,13 @@ function waterCoast(zid) {
   waterCoastCache.map.set(zid, out);
   return out;
 }
-function WaterCard(_ref7) {
-  var pt = _ref7.pt;
+function WaterCard(_ref8) {
+  var pt = _ref8.pt;
   useStore();
-  var _React$useState1 = React.useState(false),
-    _React$useState10 = _slicedToArray(_React$useState1, 2),
-    help = _React$useState10[0],
-    setHelp = _React$useState10[1];
+  var _React$useState11 = React.useState(false),
+    _React$useState12 = _slicedToArray(_React$useState11, 2),
+    help = _React$useState12[0],
+    setHelp = _React$useState12[1];
   React.useEffect(function () {
     World.ensureWaters()["catch"](function (e) {
       return console.warn("water zones", e);
@@ -1617,9 +1705,9 @@ function WaterCard(_ref7) {
     });
     shores = _toConsumableArray(own.entries()).sort(function (a, b) {
       return b[1] - a[1];
-    }).map(function (_ref8) {
-      var _ref9 = _slicedToArray(_ref8, 1),
-        sid = _ref9[0];
+    }).map(function (_ref9) {
+      var _ref0 = _slicedToArray(_ref9, 1),
+        sid = _ref0[0];
       return sid ? p.states[sid].name : t("card.noOwner");
     });
     lands = co.lands.size;
@@ -1851,8 +1939,8 @@ function suggestMacroRegions() {
   Actions.toast(t("mregion.suggested").replace("{n}", list.length));
   return list.length;
 }
-function MacroRegionCard(_ref0) {
-  var id = _ref0.id;
+function MacroRegionCard(_ref1) {
+  var id = _ref1.id;
   useStore();
   var p = App.project;
   var mr = p && p.macroRegions && p.macroRegions[id];
@@ -1927,10 +2015,10 @@ function MacroRegionCard(_ref0) {
     });
     states = _toConsumableArray(own.entries()).sort(function (a, b) {
       return b[1] - a[1];
-    }).map(function (_ref1) {
-      var _ref10 = _slicedToArray(_ref1, 2),
-        sid = _ref10[0],
-        n = _ref10[1];
+    }).map(function (_ref10) {
+      var _ref11 = _slicedToArray(_ref10, 2),
+        sid = _ref11[0],
+        n = _ref11[1];
       return (sid ? p.states[sid].name : t("card.noOwner")) + (own.size > 1 ? " (" + n + ")" : "");
     });
     lands = landSet.size;
@@ -2115,7 +2203,7 @@ function AtlasModal() {
   }, [detail, App.ui.lang, hyRev, wKey]);
   var areaRef = React.useRef(null);
   var copy = /*#__PURE__*/function () {
-    var _ref11 = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee() {
+    var _ref12 = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee() {
       var _t;
       return _regenerator().w(function (_context) {
         while (1) switch (_context.p = _context.n) {
@@ -2141,7 +2229,7 @@ function AtlasModal() {
       }, _callee, null, [[0, 2]]);
     }));
     return function copy() {
-      return _ref11.apply(this, arguments);
+      return _ref12.apply(this, arguments);
     };
   }();
   var save = function save() {
